@@ -209,6 +209,11 @@ final class MirroringBridge: Sendable {
         return info.size.height > info.size.width ? .portrait : .landscape
     }
 
+    /// Get the AXUIElement for the main mirroring window (for virtual display moves).
+    func getAXWindow() -> AXUIElement? {
+        getMainWindow()?.0
+    }
+
     /// Activate (bring to front) the iPhone Mirroring app and raise its window.
     /// Uses both NSRunningApplication.activate() and AXUIElement AXRaise to
     /// ensure the window becomes the key window that receives keyboard input.

@@ -19,6 +19,9 @@ protocol WindowBridging: Sendable {
     func getOrientation() -> DeviceOrientation?
     /// Bring the target window to the front so it receives input.
     func activate()
+    /// Get the AXUIElement for the target's main window.
+    /// Used by the virtual display subsystem to move windows between displays.
+    func getAXWindow() -> AXUIElement?
 }
 
 /// Extends WindowBridging with menu bar actions available on iPhone Mirroring.
@@ -384,6 +387,25 @@ protocol NavigationGraphing: AnyObject, Sendable {
 
     /// Check if a screen has been marked as scroll-exhausted.
     func isScrollExhausted(fingerprint: String) -> Bool
+}
+
+/// Abstracts virtual display lifecycle for headless window automation.
+/// When enabled, the target window is moved to a headless virtual display so
+/// CGEvent input does not steal the user's cursor on the main display.
+protocol VirtualDisplayProviding: AnyObject, Sendable {
+    /// Ensure a virtual display exists, creating one lazily if needed.
+    /// Moves the given window onto the virtual display.
+    /// Returns the display bounds on success, nil on failure.
+    func ensureReady(bridge: any WindowBridging) -> CGRect?
+
+    /// The bounds of the virtual display in global coordinate space, or nil if inactive.
+    var displayBounds: CGRect? { get }
+
+    /// Whether a virtual display is currently active and the window has been moved.
+    var isActive: Bool { get }
+
+    /// Move the window back to the main display and destroy the virtual display.
+    func teardown(bridge: any WindowBridging)
 }
 
 // MARK: - Conformances

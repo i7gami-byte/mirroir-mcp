@@ -45,6 +45,8 @@ final class StubBridge: MenuActionCapable, @unchecked Sendable {
 
     func activate() {}
 
+    func getAXWindow() -> AXUIElement? { nil }
+
     func triggerMenuAction(menu: String, item: String) -> Bool {
         menuActionCalls.append((menu: menu, item: item))
         return menuActionResult

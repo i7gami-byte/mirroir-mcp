@@ -447,4 +447,12 @@ extension EnvConfig {
     public static var cursorFreeInput: Bool {
         readBool("cursorFreeInput", envVar: "MIRROIR_CURSOR_FREE", default: false)
     }
+
+    /// When true (default), create a headless virtual display and move the
+    /// target window onto it. CGEvent input at virtual display coordinates
+    /// registers on the iPhone while the user's main display cursor is
+    /// unaffected. Set to false to watch automation visually for debugging.
+    public static var virtualDisplay: Bool {
+        readBool("virtualDisplay", envVar: "MIRROIR_VIRTUAL_DISPLAY", default: true)
+    }
 }

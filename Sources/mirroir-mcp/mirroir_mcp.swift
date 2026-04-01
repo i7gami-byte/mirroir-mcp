@@ -103,7 +103,18 @@ struct MirroirMCP {
             DebugLog.persist("startup", "Agent transport: HTTP")
         }
 
-        let registry = buildTargetRegistry()
+        // Kill any previous MCP server instance that left a PID file, then write ours.
+        // This prevents orphaned virtual displays from lingering after /mcp restarts.
+        killPreviousServer()
+        writePidFile()
+
+        // Virtual display: when enabled, target windows are moved to a headless
+        // display so CGEvent input doesn't steal the user's cursor.
+        let virtualDisplay: VirtualDisplayContainer? = EnvConfig.virtualDisplay
+            ? VirtualDisplayContainer() : nil
+        DebugLog.persist("startup", "Virtual display: \(virtualDisplay != nil ? "enabled (lazy)" : "disabled")")
+
+        let registry = buildTargetRegistry(virtualDisplay: virtualDisplay)
         let server = MCPServer(policy: policy)
 
         // Log active targets
@@ -115,6 +126,12 @@ struct MirroirMCP {
         // Start the MCP server loop
         server.run()
 
+        // Tear down virtual display: move window back before destroying
+        if let vd = virtualDisplay, vd.isActive {
+            let bridge = registry.activeTarget.bridge
+            vd.teardown(bridge: bridge)
+        }
+
         // Shutdown embedded embacle runtime if it was initialized
         if EmbacleFFI.isAvailable && EnvConfig.agentTransport != "http" {
             EmbacleFFI.shutdown()
@@ -122,22 +139,25 @@ struct MirroirMCP {
     }
 
     /// Build a TargetRegistry from targets.json or fall back to a single iPhone target.
-    static func buildTargetRegistry() -> TargetRegistry {
+    static func buildTargetRegistry(
+        virtualDisplay: VirtualDisplayContainer? = nil
+    ) -> TargetRegistry {
         if let file = TargetConfigLoader.load(), !file.targets.isEmpty {
             return buildMultiTargetRegistry(configs: file.targets,
-                                            defaultName: file.defaultTarget)
+                                            defaultName: file.defaultTarget,
+                                            virtualDisplay: virtualDisplay)
         }
 
         // Single-target mode: identical behavior to pre-multi-target code
         let bridge = MirroringBridge()
-        let capture = ScreenCapture(bridge: bridge)
+        let capture = ScreenCapture(bridge: bridge, virtualDisplay: virtualDisplay)
         let describer = buildDescriber(bridge: bridge, capture: capture, isMobile: true)
         let ctx = TargetContext(
             name: "iphone",
             targetType: "iphone-mirroring",
             bundleID: nil,
             bridge: bridge,
-            input: InputSimulation(bridge: bridge),
+            input: InputSimulation(bridge: bridge, virtualDisplay: virtualDisplay),
             capture: capture,
             describer: describer,
             recorder: ScreenRecorder(bridge: bridge),
@@ -149,7 +169,8 @@ struct MirroirMCP {
     /// Build a TargetRegistry from multiple target configurations.
     private static func buildMultiTargetRegistry(
         configs: [String: TargetConfig],
-        defaultName: String?
+        defaultName: String?,
+        virtualDisplay: VirtualDisplayContainer? = nil
     ) -> TargetRegistry {
         var targets = [String: TargetContext]()
 
@@ -175,14 +196,15 @@ struct MirroirMCP {
 
             let cursorMode: CursorMode = config.type == "iphone-mirroring"
                 ? .direct : .preserving
-            let capture = ScreenCapture(bridge: bridge)
+            let capture = ScreenCapture(bridge: bridge, virtualDisplay: virtualDisplay)
             let isMobile = config.type == "iphone-mirroring"
             targets[name] = TargetContext(
                 name: name,
                 targetType: config.type,
                 bundleID: config.bundleID,
                 bridge: bridge,
-                input: InputSimulation(bridge: bridge, cursorMode: cursorMode),
+                input: InputSimulation(bridge: bridge, cursorMode: cursorMode,
+                                       virtualDisplay: virtualDisplay),
                 capture: capture,
                 describer: buildDescriber(bridge: bridge, capture: capture, isMobile: isMobile),
                 recorder: ScreenRecorder(bridge: bridge),
@@ -305,6 +327,33 @@ struct MirroirMCP {
             bridge: bridge, capture: capture,
             textRecognizer: textRecognizer, isMobile: isMobile
         )
+    }
+
+    // MARK: - PID File
+
+    private static var pidPath: String {
+        PermissionPolicy.globalConfigDir + "/server.pid"
+    }
+
+    /// Kill any previous MCP server that left a PID file.
+    /// Prevents orphaned virtual displays when /mcp restarts the server.
+    static func killPreviousServer() {
+        guard let content = try? String(contentsOfFile: pidPath, encoding: .utf8),
+              let oldPid = Int32(content.trimmingCharacters(in: .whitespacesAndNewlines)),
+              oldPid != getpid()
+        else { return }
+        // Check the process is actually mirroir-mcp before killing
+        if kill(oldPid, 0) == 0 {
+            DebugLog.persist("startup", "killing previous server (PID \(oldPid))")
+            kill(oldPid, SIGTERM)
+            usleep(500_000) // 500ms for clean shutdown
+        }
+    }
+
+    /// Write our PID so the next server instance can kill us.
+    static func writePidFile() {
+        let pid = String(getpid())
+        try? pid.write(toFile: pidPath, atomically: true, encoding: .utf8)
     }
 }
 

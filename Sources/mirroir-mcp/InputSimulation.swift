@@ -50,11 +50,17 @@ final class InputSimulation: Sendable {
     /// moving the system cursor. Only works for regular macOS apps, not
     /// iPhone Mirroring. Resolved at init from MIRROIR_CURSOR_FREE env var.
     let cursorFreePID: pid_t?
+    /// When set, the target window lives on a headless virtual display.
+    /// Pointing operations skip focus switching since HID events reach the
+    /// virtual display without the window being frontmost.
+    let virtualDisplay: (any VirtualDisplayProviding)?
 
     init(bridge: any WindowBridging, cursorMode: CursorMode = .direct,
+         virtualDisplay: (any VirtualDisplayProviding)? = nil,
          layoutSubstitution override: [Character: Character]? = nil) {
         self.bridge = bridge
         self.cursorMode = cursorMode
+        self.virtualDisplay = virtualDisplay
         if EnvConfig.cursorFreeInput, let app = bridge.findProcess() {
             self.cursorFreePID = app.processIdentifier
         } else {
@@ -93,15 +99,25 @@ final class InputSimulation: Sendable {
 
     /// Verify that the target window is connected and accepting input.
     /// Returns a state-specific error message if input should be blocked, nil if safe to proceed.
+    /// When the virtual display is active and the target disconnects, tears down the VD
+    /// immediately so the window returns to the main display and no stray events fire.
     func checkMirroringConnected(tag: String) -> String? {
         let state = bridge.getState()
         switch state {
         case .connected:
             return nil
         case .paused:
+            if let vd = virtualDisplay, vd.isActive {
+                DebugLog.log(tag, "target paused while on virtual display — tearing down VD")
+                vd.teardown(bridge: bridge)
+            }
             DebugLog.log(tag, "ERROR: target paused")
             return "Target '\(bridge.targetName)' is paused. Unlock iPhone or click Resume in the mirroring window."
         case .noWindow:
+            if let vd = virtualDisplay, vd.isActive {
+                DebugLog.log(tag, "no window while on virtual display — tearing down VD")
+                vd.teardown(bridge: bridge)
+            }
             DebugLog.log(tag, "ERROR: no window")
             return "Target '\(bridge.targetName)' window not found. Is the app running?"
         case .notRunning:
@@ -119,6 +135,14 @@ final class InputSimulation: Sendable {
             return (nil, false, stateError)
         }
 
+        // When virtual display is enabled, ensure it's ready (lazy creation).
+        // This moves the window to the virtual display on first use.
+        if let vd = virtualDisplay, !vd.isActive {
+            if vd.ensureReady(bridge: bridge) != nil {
+                DebugLog.log(tag, "virtual display activated")
+            }
+        }
+
         guard let info = bridge.getWindowInfo() else {
             DebugLog.log(tag, "ERROR: window not found")
             return (nil, false, "Target '\(bridge.targetName)' window not found")
@@ -129,6 +153,13 @@ final class InputSimulation: Sendable {
         }
 
         logWindowState(tag, info)
+
+        // When the window is on a virtual display, skip focus switching.
+        // HID events at virtual display coordinates reach the window directly.
+        if let vd = virtualDisplay, vd.isActive {
+            return (info, false, nil)
+        }
+
         let changed = ensureTargetFrontmost()
         return (info, changed, nil)
     }

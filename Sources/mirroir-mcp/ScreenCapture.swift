@@ -18,9 +18,12 @@ import HelperLib
 ///    `screencapture -R x,y,w,h` (region capture) using the window's known bounds.
 final class ScreenCapture: Sendable {
     private let bridge: any WindowBridging
+    /// When set, the target window is on a virtual display and doesn't need activation.
+    let virtualDisplay: (any VirtualDisplayProviding)?
 
-    init(bridge: any WindowBridging) {
+    init(bridge: any WindowBridging, virtualDisplay: (any VirtualDisplayProviding)? = nil) {
         self.bridge = bridge
+        self.virtualDisplay = virtualDisplay
     }
 
     /// Capture the target window returning both screenshot data and window info.
@@ -28,10 +31,13 @@ final class ScreenCapture: Sendable {
     func captureWithInfo() -> CaptureResult? {
         guard let info = bridge.getWindowInfo() else { return nil }
 
-        // Activate the target so it's on the current Space — screencapture
-        // cannot capture windows on other macOS Spaces.
-        bridge.activate()
-        usleep(EnvConfig.cursorSettleUs)
+        // When the window is on a virtual display, screencapture -l works
+        // without activation. Skip activation to avoid pulling the window
+        // back to the current Space or stealing focus.
+        if virtualDisplay?.isActive != true {
+            bridge.activate()
+            usleep(EnvConfig.cursorSettleUs)
+        }
 
         let tempPath = NSTemporaryDirectory()
             + "mirroir-mcp-\(ProcessInfo.processInfo.processIdentifier).png"

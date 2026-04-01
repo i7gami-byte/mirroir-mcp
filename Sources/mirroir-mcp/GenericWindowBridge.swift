@@ -80,6 +80,19 @@ final class GenericWindowBridge: WindowBridging, Sendable {
         app.activate()
     }
 
+    func getAXWindow() -> AXUIElement? {
+        guard let app = findProcess() else { return nil }
+        let appRef = AXUIElementCreateApplication(app.processIdentifier)
+        var windowValue: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(
+            appRef, kAXMainWindowAttribute as CFString, &windowValue
+        )
+        guard result == .success, let window = windowValue,
+              CFGetTypeID(window) == AXUIElementGetTypeID()
+        else { return nil }
+        return unsafeDowncast(window, to: AXUIElement.self)
+    }
+
     /// Try AXMainWindow then CGWindowList for a known PID.
     /// Uses a single CGWindowList snapshot for all lookups.
     private func getWindowInfoForPID(_ pid: pid_t) -> WindowInfo? {

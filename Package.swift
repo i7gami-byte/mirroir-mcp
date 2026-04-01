@@ -26,9 +26,17 @@ let package = Package(
             name: "CEmbacle",
             path: "Sources/CEmbacle"
         ),
+        // ObjC wrappers for the CGVirtualDisplay private API in CoreGraphics.
+        // Enables headless virtual display creation so input automation
+        // doesn't steal the user's cursor on the main display.
+        .target(
+            name: "CVirtualDisplay",
+            path: "Sources/CVirtualDisplay",
+            publicHeadersPath: "include"
+        ),
         .executableTarget(
             name: "mirroir-mcp",
-            dependencies: ["HelperLib", "CEmbacle"],
+            dependencies: ["HelperLib", "CEmbacle", "CVirtualDisplay"],
             linkerSettings: [
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("CoreGraphics"),
