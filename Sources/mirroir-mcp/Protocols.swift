@@ -44,9 +44,15 @@ protocol InputProviding: Sendable {
     func pressKey(keyName: String, modifiers: [String]) -> TypeResult
     func launchApp(name: String) -> String?
     func openURL(_ url: String) -> String?
+    /// Hide the cursor and dissociate mouse tracking for a batch of pointing
+    /// operations. Call `disengageCursorLock()` to restore.
+    func engageCursorLock()
+    /// Restore cursor visibility and position after a batch of pointing operations.
+    func disengageCursorLock()
 }
 
 /// Default nil cursorMode for backward compatibility.
+/// Default no-op cursor lock for test doubles that don't manage a real cursor.
 extension InputProviding {
     func tap(x: Double, y: Double) -> String? {
         tap(x: x, y: y, cursorMode: nil)
@@ -67,6 +73,8 @@ extension InputProviding {
     func doubleTap(x: Double, y: Double) -> String? {
         doubleTap(x: x, y: y, cursorMode: nil)
     }
+    func engageCursorLock() {}
+    func disengageCursorLock() {}
 }
 
 /// Bundled capture output: screenshot data + the window info used to capture it.

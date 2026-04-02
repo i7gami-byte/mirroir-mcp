@@ -20,7 +20,7 @@ extension InputSimulation {
         }
 
         DebugLog.log("shake", "sending shake gesture via CGEvent")
-        ensureTargetFrontmost()
+        ensureTargetFrontmostOnce()
 
         let result = CGEventInput.shake()
         DebugLog.log("shake", "CGEvent=\(result ? "OK" : "FAILED")")
@@ -116,7 +116,7 @@ extension InputSimulation {
         }
 
         DebugLog.log("typeText", "typing \(text.count) char(s)")
-        ensureTargetFrontmost()
+        ensureTargetFrontmostOnce()
 
         // Split text into segments: typeable (substituted) vs skip (no mapping).
         let segments = buildTypeSegments(text)
@@ -215,7 +215,7 @@ extension InputSimulation {
 
         let modStr = modifiers.isEmpty ? "" : " modifiers=\(modifiers.joined(separator: "+"))"
         DebugLog.log("pressKey", "key=\(keyName)\(modStr)")
-        ensureTargetFrontmost()
+        ensureTargetFrontmostOnce()
 
         // Resolve the virtual keycode: try special key names first, then single characters
         let keycode: UInt16

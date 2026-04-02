@@ -32,6 +32,62 @@ enum CGEventInput {
     /// position and the MayBegin priming event before actual scroll events arrive.
     private static let warpSettleUs: UInt32 = 100_000
 
+    // MARK: - Global Cursor Lock
+
+    /// Protects `_globalLockActive` for thread-safe access.
+    private static let _lock = NSLock()
+
+    /// True when the cursor is hidden and mouse dissociated for a batch of
+    /// operations (e.g. an entire exploration run). Per-operation
+    /// engageCursor/disengageCursor become partial no-ops while this is set.
+    /// Protected by `_lock` — access only through `isGloballyLocked`.
+    nonisolated(unsafe) private static var _globalLockActive = false
+
+    /// Thread-safe read of the global cursor lock state.
+    static var isGloballyLocked: Bool {
+        _lock.lock()
+        defer { _lock.unlock() }
+        return _globalLockActive
+    }
+
+    /// Hide the cursor and dissociate mouse tracking for a long-running batch
+    /// of pointing operations (e.g. an exploration). Per-operation
+    /// engageCursor/disengageCursor detect this and skip their own
+    /// hide/show to avoid flicker.
+    static func engageGlobalCursorLock() {
+        _lock.lock()
+        defer { _lock.unlock() }
+        guard !_globalLockActive else { return }
+        _globalLockActive = true
+        CGDisplayHideCursor(CGMainDisplayID())
+        CGAssociateMouseAndMouseCursorPosition(0)
+        DebugLog.log("cursorLock", "global cursor lock engaged")
+    }
+
+    /// Reassociate mouse tracking and show the cursor. Safe to call when
+    /// not locked (idempotent). Also called from signal handlers for
+    /// emergency cleanup.
+    static func disengageGlobalCursorLock() {
+        _lock.lock()
+        let wasActive = _globalLockActive
+        _globalLockActive = false
+        _lock.unlock()
+        if wasActive {
+            CGAssociateMouseAndMouseCursorPosition(1)
+            CGDisplayShowCursor(CGMainDisplayID())
+            DebugLog.log("cursorLock", "global cursor lock disengaged")
+        }
+    }
+
+    /// Emergency cursor restore for signal handlers. Bypasses locking
+    /// (async-signal-safety is best-effort) and always calls the CG
+    /// functions — harmless when the cursor is already visible.
+    static func emergencyCursorRestore() {
+        _globalLockActive = false
+        CGAssociateMouseAndMouseCursorPosition(1)
+        CGDisplayShowCursor(CGMainDisplayID())
+    }
+
     /// Click (tap) at a screen-absolute point.
     static func click(at point: CGPoint, targetPID: pid_t? = nil) -> Bool {
         guard let down = makeMouseEvent(.leftMouseDown, at: point),
@@ -402,6 +458,17 @@ enum CGEventInput {
     /// routing is based on cursor position.
     private static func engageCursor(targetPID: pid_t?, warpTo point: CGPoint? = nil) -> Bool {
         guard targetPID == nil else { return false }
+
+        if isGloballyLocked {
+            // Cursor already hidden and mouse dissociated by the global lock.
+            // Still warp for scroll routing — scroll events target the cursor position.
+            if let point {
+                CGWarpMouseCursorPosition(point)
+                usleep(warpSettleUs)
+            }
+            return false
+        }
+
         // Warp BEFORE hiding cursor — hiding first can prevent the warp
         // from registering for scroll event routing in iPhone Mirroring.
         if let point {

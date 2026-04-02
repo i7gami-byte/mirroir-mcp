@@ -468,6 +468,11 @@ extension MirroirMCP {
             "Budget: depth=\(maxDepth), screens=\(maxScreens), time=\(maxTime)s",
         ]
 
+        // Hide cursor and dissociate mouse for the entire exploration run.
+        // Per-operation hide/show is skipped while the lock is held.
+        ctx.input.engageCursorLock()
+        defer { ctx.input.disengageCursorLock() }
+
         // Run exploration loop using detected strategy
         while !explorer.completed {
             let result: ExploreStepResult

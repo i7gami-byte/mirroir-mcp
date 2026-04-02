@@ -20,6 +20,22 @@ struct MirroirMCP {
         // disconnects or its stdio pipe closes unexpectedly.
         signal(SIGPIPE, SIG_IGN)
 
+        // Restore cursor visibility if the process is killed mid-exploration.
+        // CGDisplayShowCursor / CGAssociateMouseAndMouseCursorPosition are not
+        // async-signal-safe, but a stuck-hidden cursor makes the Mac unusable
+        // — calling them is the least-bad option.
+        signal(SIGTERM) { _ in
+            CGEventInput.emergencyCursorRestore()
+            Darwin.exit(0)
+        }
+        signal(SIGINT) { _ in
+            CGEventInput.emergencyCursorRestore()
+            Darwin.exit(0)
+        }
+        atexit {
+            CGEventInput.emergencyCursorRestore()
+        }
+
         // Parse CLI flags
         let args = CommandLine.arguments
 

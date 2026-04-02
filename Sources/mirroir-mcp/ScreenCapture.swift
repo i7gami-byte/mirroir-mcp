@@ -16,8 +16,12 @@ import HelperLib
 /// 1. Try `screencapture -l <windowID>` (window-ID capture) — works for normal windows.
 /// 2. If that fails (fullscreen / Split View windows), fall back to
 ///    `screencapture -R x,y,w,h` (region capture) using the window's known bounds.
-final class ScreenCapture: Sendable {
+final class ScreenCapture: @unchecked Sendable {
     private let bridge: any WindowBridging
+    /// Track whether we've activated at least once this session.
+    /// After the first activation puts the window on the current Space,
+    /// subsequent captures skip activation to avoid stealing user focus.
+    private var hasActivated = false
 
     init(bridge: any WindowBridging) {
         self.bridge = bridge
@@ -29,9 +33,14 @@ final class ScreenCapture: Sendable {
         guard let info = bridge.getWindowInfo() else { return nil }
 
         // Activate the target so it's on the current Space — screencapture
-        // cannot capture windows on other macOS Spaces.
-        bridge.activate()
-        usleep(EnvConfig.cursorSettleUs)
+        // cannot capture windows on other macOS Spaces. Only activate once;
+        // after that the window stays on the current Space and subsequent
+        // activations just steal focus from the user.
+        if !hasActivated {
+            bridge.activate()
+            usleep(EnvConfig.cursorSettleUs)
+            hasActivated = true
+        }
 
         let tempPath = NSTemporaryDirectory()
             + "mirroir-mcp-\(ProcessInfo.processInfo.processIdentifier).png"

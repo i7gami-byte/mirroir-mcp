@@ -37,7 +37,7 @@ enum CursorMode: Sendable {
 /// All operations use CGEvent posted directly into the macOS event pipeline.
 /// Pointing operations (tap, swipe, drag, long press, double tap) use mouse events.
 /// Keyboard operations (type, press_key, shake) use keyboard events.
-final class InputSimulation: Sendable {
+final class InputSimulation: @unchecked Sendable {
     let bridge: any WindowBridging
     private let mirroringBundleID: String
     private let cursorMode: CursorMode
@@ -50,6 +50,13 @@ final class InputSimulation: Sendable {
     /// moving the system cursor. Only works for regular macOS apps, not
     /// iPhone Mirroring. Resolved at init from MIRROIR_CURSOR_FREE env var.
     let cursorFreePID: pid_t?
+    /// Whether we've activated the target at least once this session.
+    /// After the first activation, keyboard operations skip re-activation
+    /// to avoid repeatedly stealing the user's focus.
+    private var hasActivatedForKeyboard = false
+    /// Cursor position saved when the global cursor lock is engaged.
+    /// Restored when the lock is disengaged.
+    private var savedCursorForLock: CGPoint?
 
     init(bridge: any WindowBridging, cursorMode: CursorMode = .direct,
          layoutSubstitution override: [Character: Character]? = nil) {
@@ -129,8 +136,16 @@ final class InputSimulation: Sendable {
         }
 
         logWindowState(tag, info)
-        let changed = ensureTargetFrontmost()
-        return (info, changed, nil)
+
+        // In direct mode (iPhone Mirroring), HID-posted mouse events reach the
+        // window at the cursor coordinates regardless of which app is frontmost.
+        // Skipping focus switch prevents stealing the user's active app focus.
+        // In preserving mode (generic windows), focus switch is still needed.
+        if cursorMode == .preserving {
+            let changed = ensureTargetFrontmost()
+            return (info, changed, nil)
+        }
+        return (info, false, nil)
     }
 
     /// Common preamble for keyboard operations (type, press_key, shake).
@@ -144,10 +159,30 @@ final class InputSimulation: Sendable {
 
     // MARK: - Cursor management
 
-    /// Save the current cursor position if the effective cursor mode requires it.
-    /// Per-call override takes precedence over the instance default.
+    /// Hide the cursor and dissociate mouse tracking for a long-running batch
+    /// of pointing operations. Saves the current cursor position; call
+    /// `disengageCursorLock()` to restore it. Per-operation save/restore
+    /// becomes a no-op while the lock is held.
+    func engageCursorLock() {
+        savedCursorForLock = CGEvent(source: nil)?.location
+        CGEventInput.engageGlobalCursorLock()
+    }
+
+    /// Restore cursor visibility and position after a batch of pointing
+    /// operations. Safe to call when not locked (idempotent).
+    func disengageCursorLock() {
+        CGEventInput.disengageGlobalCursorLock()
+        if let pos = savedCursorForLock {
+            CGWarpMouseCursorPosition(pos)
+            savedCursorForLock = nil
+        }
+    }
+
+    /// Save the current cursor position before any pointing operation.
+    /// Returns nil when the global cursor lock is active — the lock
+    /// manages save/restore at the batch level instead.
     private func saveCursor(mode: CursorMode? = nil) -> CGPoint? {
-        guard (mode ?? cursorMode) == .preserving else { return nil }
+        guard !CGEventInput.isGloballyLocked else { return nil }
         return CGEvent(source: nil)?.location
     }
 
@@ -308,6 +343,15 @@ final class InputSimulation: Sendable {
         )
         DebugLog.log("drag", "CGEvent=\(result ? "OK" : "FAILED")")
         return result ? nil : "CGEvent drag failed"
+    }
+
+    /// Activate the target once per session. After the first activation puts
+    /// the target on the current Space and makes it the key window, subsequent
+    /// calls are no-ops to avoid stealing focus from the user.
+    func ensureTargetFrontmostOnce() {
+        guard !hasActivatedForKeyboard else { return }
+        ensureTargetFrontmost()
+        hasActivatedForKeyboard = true
     }
 
     /// Ensure the target window is the frontmost app so it receives input.
