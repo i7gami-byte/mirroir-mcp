@@ -20,22 +20,22 @@ enum ComponentLoader {
         loadFromDisk()
     }
 
-    /// Search paths for COMPONENT.md files, in resolution order.
-    ///
-    /// 1. `<cwd>/.mirroir-mcp/components/` (project-local)
-    /// 2. `~/.mirroir-mcp/components/` (global)
-    /// 3. `<cwd>/.mirroir-mcp/skills/components/ios/` (skills repo cloned into config dir)
-    /// 4. `<cwd>/.mirroir-mcp/skills/components/custom/` (skills repo cloned into config dir)
-    /// 5. `../mirroir-skills/components/ios/` (sibling skills repo, iOS)
-    /// 6. `../mirroir-skills/components/custom/` (sibling skills repo, custom)
+    /// Search paths for element pattern .md files, in resolution order.
+    /// New `patterns/elements/` paths are checked first; legacy `components/ios/` paths
+    /// are kept as fallback for repos that haven't restructured yet.
     static func searchPaths() -> [URL] {
         let cwd = FileManager.default.currentDirectoryPath
         let home = ("~" as NSString).expandingTildeInPath
         let configDir = PermissionPolicy.configDirName
 
         return [
+            // Project-local overrides
             URL(fileURLWithPath: cwd + "/" + configDir + "/components"),
             URL(fileURLWithPath: home + "/" + configDir + "/components"),
+            // New structure: patterns/elements/
+            URL(fileURLWithPath: cwd + "/" + configDir + "/skills/patterns/elements"),
+            URL(fileURLWithPath: cwd + "/../mirroir-skills/patterns/elements"),
+            // Legacy fallback: components/ios/
             URL(fileURLWithPath: cwd + "/" + configDir + "/skills/components/ios"),
             URL(fileURLWithPath: cwd + "/" + configDir + "/skills/components/custom"),
             URL(fileURLWithPath: cwd + "/../mirroir-skills/components/ios"),
@@ -128,6 +128,64 @@ enum ComponentLoader {
 
         DebugLog.log("components", "Loaded \(indicators.count) vision indicators")
         return indicators
+    }
+
+    /// Parsed text cleanup rules: prefix characters to strip and labels to exclude.
+    struct TextCleanupRules: Sendable {
+        let stripPrefixes: [Character]
+        let excludeLabels: Set<String>
+    }
+
+    /// Load text cleanup rules from `text-cleanup.md` in component search paths.
+    /// Returns default empty rules if no file is found.
+    static func loadTextCleanupRules() -> TextCleanupRules {
+        for searchPath in searchPaths() {
+            let fileURL = searchPath.appendingPathComponent("text-cleanup.md")
+            guard let content = try? String(contentsOf: fileURL, encoding: .utf8) else {
+                continue
+            }
+            return parseTextCleanup(content: content)
+        }
+        return TextCleanupRules(stripPrefixes: [], excludeLabels: [])
+    }
+
+    /// Parse the `## Strip Prefixes` and `## Exclude Labels` sections.
+    private static func parseTextCleanup(content: String) -> TextCleanupRules {
+        var prefixes: [Character] = []
+        var excludes: Set<String> = []
+        var currentSection: String?
+
+        for line in content.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("## Strip Prefixes") {
+                currentSection = "prefixes"
+                continue
+            }
+            if trimmed.hasPrefix("## Exclude Labels") {
+                currentSection = "excludes"
+                continue
+            }
+            if trimmed.hasPrefix("##") {
+                currentSection = nil
+                continue
+            }
+            guard trimmed.hasPrefix("- ") else { continue }
+            let value = String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+            guard !value.isEmpty else { continue }
+
+            switch currentSection {
+            case "prefixes":
+                if let char = value.first { prefixes.append(char) }
+            case "excludes":
+                excludes.insert(value)
+            default:
+                break
+            }
+        }
+
+        DebugLog.log("components",
+            "Loaded text cleanup: \(prefixes.count) prefixes, \(excludes.count) excludes")
+        return TextCleanupRules(stripPrefixes: prefixes, excludeLabels: excludes)
     }
 
     /// Find all `.md` files in a directory (non-recursive).

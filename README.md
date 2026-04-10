@@ -113,6 +113,37 @@ Use the full path to the binary in your `.mcp.json`: `<repo>/.build/release/mirr
 
 Every interaction follows the same loop: **observe, reason, act**. `describe_screen` gives the AI every text element with tap coordinates (eyes). The LLM decides what to do next (brain). `tap`, `type_text`, `swipe` execute the action (hands) — then it loops back to observe. No scripts, no coordinates, just intent.
 
+## Describe Your App
+
+mirroir can explore any iOS app blindly — but it works best when you tell it what to expect. Write an `APP.md` file and mirroir gets a map before it starts:
+
+```markdown
+---
+app: Santé
+archetype: dashboard
+obstacle_mode: auto
+---
+
+## Structure
+Dashboard with 4 tabs: Résumé, Partage, Parcourir, Profil.
+
+## Résumé Tab
+- Summary cards for health metrics that drill down to charts
+- Cards often show "Aucune donnée" on test devices
+
+## Obstacles
+- Health Access permission → tap "Autoriser"
+- Notification permission → tap "Ne pas autoriser"
+
+## Skip
+- Supprimer les données de Santé
+- Réinitialiser
+```
+
+**30 seconds of writing saves minutes of blind exploration.** The `archetype` tells mirroir how the app navigates (dashboard = card drill-down, social-feed = infinite scroll, settings-list = chevron rows). Obstacles are auto-dismissed. Skip elements are never tapped. Structure and tab descriptions become AI context in generated skills.
+
+Three levels of patterns work together — elements (what rows look like), screens (what the page layout means), and apps (what the developer knows). See [Patterns & Skills](docs/components.md) for the full system.
+
 ## Examples
 
 Paste any of these into Claude Code, Claude Desktop, ChatGPT, Cursor, or any MCP client:
@@ -199,6 +230,10 @@ See [Configuration](#configuration) for all available settings.
 When you find yourself repeating the same agent workflow, capture it as a skill. Skills are SKILL.md files — numbered steps the AI follows, adapting to layout changes and unexpected dialogs. Steps like `Tap "Email"` use OCR — no hardcoded coordinates.
 
 Place files in `~/.mirroir-mcp/skills/` (global) or `<cwd>/.mirroir-mcp/skills/` (project-local).
+
+### APP.md
+
+Describe your app's structure to guide exploration — see [Describe Your App](#describe-your-app) above. Place APP.md files in `~/.mirroir-mcp/skills/` or the [mirroir-skills](https://github.com/jfarcand/mirroir-skills) repo at `patterns/apps/`.
 
 ```markdown
 ---
@@ -376,18 +411,17 @@ mirroir test --agent embacle my-skill
 
 </details>
 
-### Component Detection
+### Pattern System
 
-The explorer doesn't guess from raw OCR — it matches screen regions against component definitions. Raw OCR returns a flat list of text elements with no structure (`General` and `>` are two unrelated strings). Component definitions bridge this gap: each definition is a `.md` file that describes a UI pattern (table rows, toggles, tab bars, summary cards) with match rules, interaction behavior, and grouping logic.
+The explorer uses a three-layer pattern system to understand iOS apps — the same declarative concept at different scales:
 
-The detection pipeline groups OCR elements into rows, evaluates each row against all loaded definitions using hard constraints (zone, element count, chevron presence) and soft scoring signals, then selects the highest-scoring match. Multi-row elements (e.g. Health app summary cards with title + subtitle + value) are absorbed into a single tappable component via the grouping rules.
+- **Element patterns** (`patterns/elements/`) — 34 definitions matching row-level UI components (table rows, tab bars, toggles, summary cards). Each specifies match rules, interaction behavior, and grouping logic.
+- **Screen patterns** (`patterns/screens/`) — 7 archetype recipes that identify screen-level navigation models from element composition. Auto-detected during calibration, or declared via `archetype` in APP.md.
+- **App patterns** (`patterns/apps/`) — APP.md files with structure, obstacles, skip lists, and archetype declarations. The developer's source of truth.
 
-Each definition specifies:
-- **Match Rules** — zone (nav bar / content / tab bar), element count range, chevron/numeric/text patterns, minimum OCR confidence
-- **Interaction** — whether to tap, which element to target (`first_navigation_element`, `centered_element`, etc.), expected result (`navigates`, `toggles`, `dismisses`), and whether to backtrack after
-- **Grouping** — how many points below the anchor row to absorb, and under what conditions
+Built-in archetypes: `settings-list`, `dashboard`, `social-feed`, `content-grid`, `conversation-list`, `utility-display`, `detail-form`.
 
-20 iOS component definitions ship built-in. Place custom definitions in `~/.mirroir-mcp/components/` or `<cwd>/.mirroir-mcp/components/`. Test a definition against the current live screen with `calibrate_component`.
+Place custom patterns in `~/.mirroir-mcp/components/` (elements), `~/.mirroir-mcp/recipes/` (screens), or the [mirroir-skills](https://github.com/jfarcand/mirroir-skills) repo.
 
 #### Vision Indicators
 
@@ -503,7 +537,7 @@ See [Configuration Reference](docs/configuration.md) for all 40+ settings coveri
 | [Security](docs/security.md) | Threat model, kill switch, and recommendations |
 | [Permissions](docs/permissions.md) | Fail-closed permission model and config file |
 | [Known Limitations](docs/limitations.md) | Focus stealing, keyboard layout gaps, autocorrect |
-| [Component Detection](docs/components.md) | Component definitions, calibration, and the detection pipeline |
+| [Patterns & Skills](docs/components.md) | Element patterns, screen recipes, APP.md app descriptions, and the detection pipeline |
 | [YOLO Icon Detection](docs/yolo-models.md) | Recommended YOLO models, CoreML setup, and configuration |
 | [Compiled Skills](docs/compiled-skills.md) | Zero-OCR skill replay |
 | [Testing](docs/testing.md) | FakeMirroring, integration tests, and CI strategy |

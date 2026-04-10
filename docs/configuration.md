@@ -27,6 +27,7 @@ Every setting has a corresponding environment variable (e.g. `MIRROIR_SCREEN_DES
 | `ocrRecognitionLevel` | `"accurate"` | Apple Vision OCR quality: `"accurate"` or `"fast"` |
 | `ocrLanguageCorrection` | `true` | Enable language correction during OCR text recognition |
 | `ocrLanguages` | `["en-US"]` | BCP-47 language codes for `VNRecognizeTextRequest.recognitionLanguages`. Add languages to recognise non-Latin scripts (e.g. `["ja-JP","en-US"]`). Also configurable via `MIRROIR_OCR_LANGUAGES` env var (comma-separated) |
+| `describeScreenOmitScreenshot` | `false` | Omit the screenshot image from `describe_screen` responses to save context window space in long automation sessions |
 | `yoloModelURL` | `""` | URL to download a YOLO `.mlmodel` on first use |
 | `yoloModelPath` | `""` | Local path to a pre-compiled `.mlmodelc` directory (overrides download) |
 | `yoloConfidenceThreshold` | `0.3` | Minimum confidence for YOLO element detections (0.0–1.0) |
@@ -85,6 +86,14 @@ Every setting has a corresponding environment variable (e.g. `MIRROIR_SCREEN_DES
 | `embacleTimeoutSeconds` | `60` | Timeout for embacle FFI/API requests |
 | `commandTimeoutSeconds` | `60` | Timeout for command-based AI agent processes |
 | `defaultAIMaxTokens` | `1024` | Maximum tokens for AI model responses |
+
+## Patterns
+
+Patterns are not configured via `settings.json` — they are file-based. See [Patterns & Skills](components.md) for:
+
+- **Element patterns** (`patterns/elements/`) — row-level UI recognition definitions
+- **Screen patterns** (`patterns/screens/`) — archetype recipes matching element compositions to navigation models
+- **App patterns** (`patterns/apps/`) — APP.md files with `archetype`, obstacles, skip lists, and credentials
 
 ## Advanced Tuning
 
